@@ -24,6 +24,17 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+
+      - name: Resolve Gradle command
+        run: |
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            echo "GRADLE_CMD=./gradlew" >> "$GITHUB_ENV"
+          else
+            echo "GRADLE_CMD=gradle" >> "$GITHUB_ENV"
+          fi
 
       - name: Ensure debug keystore exists for CI build
         run: |
@@ -48,7 +59,7 @@ jobs:
           fi
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon
+        run: "$GRADLE_CMD" :app:assembleDebug --no-daemon
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
@@ -58,7 +69,7 @@ jobs:
           retention-days: 30
 
       - name: Build Debug AAB
-        run: ./gradlew :app:bundleDebug --no-daemon
+        run: "$GRADLE_CMD" :app:bundleDebug --no-daemon
 
       - name: Upload Debug AAB artifact
         uses: actions/upload-artifact@v4
@@ -76,7 +87,7 @@ jobs:
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
             export KEYSTORE_PATH="$(pwd)/my-upload-key.jks"
-            ./gradlew :app:bundleRelease --no-daemon
+            "$GRADLE_CMD" :app:bundleRelease --no-daemon
             echo "RELEASE_BUILT=true" >> "$GITHUB_ENV"
           else
             echo "Skipping signed release AAB (add KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD secrets to enable)."

@@ -10,12 +10,6 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.EaseInOutSine
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -68,7 +62,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -145,11 +138,16 @@ fun CompanionScreen(
     val listState = rememberLazyListState()
 
     // Android TextToSpeech lifecycle (standard device fallback)
+    var ttsReady by remember { mutableStateOf(false) }
+    var ttsFailed by remember { mutableStateOf(false) }
     val tts = remember(context) {
         var instance: TextToSpeech? = null
         instance = TextToSpeech(context) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 instance?.language = Locale.getDefault()
+                ttsReady = true
+            } else {
+                ttsFailed = true
             }
         }
         instance
@@ -157,20 +155,41 @@ fun CompanionScreen(
 
     var activeMediaPlayer by remember { mutableStateOf<android.media.MediaPlayer?>(null) }
 
+    val stopAllAudio: () -> Unit = {
+        runCatching { tts.stop() }
+        runCatching { activeMediaPlayer?.stop() }
+        runCatching { activeMediaPlayer?.release() }
+        activeMediaPlayer = null
+        isCustomAudioPlaying = false
+        activeAudioLabel = null
+    }
+
     DisposableEffect(tts) {
         onDispose {
-            tts.stop()
-            tts.shutdown()
+            runCatching { tts.stop() }
+            runCatching { tts.shutdown() }
+            runCatching { activeMediaPlayer?.stop() }
             runCatching { activeMediaPlayer?.release() }
+            activeMediaPlayer = null
         }
     }
 
-    LaunchedEffect(lastSpokenText, voiceOutputEnabled) {
-        if (!lastSpokenText.isNullOrBlank() && voiceOutputEnabled) {
-            activeAudioLabel = "Device TTS • Standard Voice"
-            tts.speak(lastSpokenText, TextToSpeech.QUEUE_FLUSH, null, "eternal_reply")
+    LaunchedEffect(companion?.id) {
+        stopAllAudio()
+        speechNotice = null
+    }
+
+    LaunchedEffect(lastSpokenText, voiceOutputEnabled, ttsReady, ttsFailed) {
+        val pending = lastSpokenText
+        if (pending == null) return@LaunchedEffect
+        if (!voiceOutputEnabled || pending.isBlank()) {
             onConsumedSpokenText()
-        } else if (lastSpokenText != null) {
+        } else if (ttsReady) {
+            activeAudioLabel = "Device TTS • Standard Voice"
+            tts.speak(pending, TextToSpeech.QUEUE_FLUSH, null, "eternal_reply")
+            onConsumedSpokenText()
+        } else if (ttsFailed) {
+            speechNotice = "Device voice output (TTS) is unavailable on this device."
             onConsumedSpokenText()
         }
     }
@@ -178,15 +197,20 @@ fun CompanionScreen(
     LaunchedEffect(customSpeechAudio, voiceOutputEnabled) {
         val payload = customSpeechAudio
         if (payload != null && voiceOutputEnabled) {
-            tts.stop()
-            runCatching { activeMediaPlayer?.release() }
+            stopAllAudio()
             activeAudioLabel = payload.label
             activeMediaPlayer = playAudioFileWithCallbacks(
                 file = payload.file,
                 onStart = { isCustomAudioPlaying = true },
-                onComplete = { isCustomAudioPlaying = false },
+                onComplete = {
+                    isCustomAudioPlaying = false
+                    activeAudioLabel = null
+                    activeMediaPlayer = null
+                },
                 onError = { err ->
                     isCustomAudioPlaying = false
+                    activeAudioLabel = null
+                    activeMediaPlayer = null
                     speechNotice = err
                 }
             )
@@ -241,7 +265,12 @@ fun CompanionScreen(
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
             }
-            speechRecognizer.startListening(intent)
+            try {
+                speechRecognizer.startListening(intent)
+            } catch (e: Exception) {
+                isListening = false
+                speechNotice = e.localizedMessage ?: "Unable to start speech recognition right now."
+            }
         }
     }
 
@@ -256,35 +285,6 @@ fun CompanionScreen(
         val total = companionMessages.size + if (aiState is AiResponseState.Streaming || aiState is AiResponseState.Thinking) 1 else 0
         if (total > 0) listState.animateScrollToItem((total - 1).coerceAtLeast(0))
     }
-
-    // Subtle organic breathing & head-drift animation for the photorealistic avatar
-    val breatheScale = if (!reducedMotion) {
-        val transition = rememberInfiniteTransition(label = "avatar_breathe")
-        val s by transition.animateFloat(
-            initialValue = 1.0f,
-            targetValue = 1.028f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(4200, easing = EaseInOutSine),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "breathe"
-        )
-        s
-    } else 1f
-
-    val headTilt = if (!reducedMotion) {
-        val transition = rememberInfiniteTransition(label = "avatar_tilt")
-        val t by transition.animateFloat(
-            initialValue = -1.6f,
-            targetValue = 1.6f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(6800, easing = EaseInOutSine),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "tilt"
-        )
-        t
-    } else 0f
 
     Column(
         modifier = Modifier
@@ -320,9 +320,7 @@ fun CompanionScreen(
                     IconButton(
                         onClick = {
                             if (voiceOutputEnabled) {
-                                tts.stop()
-                                runCatching { activeMediaPlayer?.stop() }
-                                isCustomAudioPlaying = false
+                                stopAllAudio()
                             }
                             onToggleVoiceOutput(!voiceOutputEnabled)
                         },
@@ -460,15 +458,20 @@ fun CompanionScreen(
                         if (linkedOriginalSampleFile != null) {
                             Surface(
                                 onClick = {
-                                    tts.stop()
-                                    runCatching { activeMediaPlayer?.release() }
+                                    stopAllAudio()
                                     activeAudioLabel = "Original Recording • ${linkedAnyVoice?.name.orEmpty()}"
                                     activeMediaPlayer = playAudioFileWithCallbacks(
                                         file = linkedOriginalSampleFile,
                                         onStart = { isCustomAudioPlaying = true },
-                                        onComplete = { isCustomAudioPlaying = false },
+                                        onComplete = {
+                                            isCustomAudioPlaying = false
+                                            activeAudioLabel = null
+                                            activeMediaPlayer = null
+                                        },
                                         onError = { err ->
                                             isCustomAudioPlaying = false
+                                            activeAudioLabel = null
+                                            activeMediaPlayer = null
                                             speechNotice = err
                                         }
                                     )

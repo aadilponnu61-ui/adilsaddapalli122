@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -73,6 +74,7 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var exportNotice by remember { mutableStateOf<String?>(null) }
     var editingName by remember(profile?.displayName) { mutableStateOf(profile?.displayName ?: "") }
 
     val reducedMotion = profile?.reducedMotion ?: false
@@ -302,7 +304,12 @@ fun SettingsScreen(
                                 putExtra(Intent.EXTRA_SUBJECT, "Eternal AI Data Export")
                                 putExtra(Intent.EXTRA_TEXT, json)
                             }
-                            context.startActivity(Intent.createChooser(shareIntent, "Export Eternal AI Data"))
+                            try {
+                                exportNotice = null
+                                context.startActivity(Intent.createChooser(shareIntent, "Export Eternal AI Data"))
+                            } catch (_: ActivityNotFoundException) {
+                                exportNotice = "No app available to share or save the exported JSON file."
+                            }
                         }
                     },
                     border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.5f)),
@@ -314,6 +321,14 @@ fun SettingsScreen(
                     Icon(Icons.Outlined.Download, contentDescription = null, tint = ElectricCyan)
                     Spacer(Modifier.width(8.dp))
                     Text("Export My Data (JSON)", color = StarlightWhite)
+                }
+
+                exportNotice?.let { notice ->
+                    Text(
+                        text = notice,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = RoseRevoke
+                    )
                 }
 
                 if (onSignOut != null) {

@@ -92,9 +92,17 @@ class VoiceCloningProvider {
                 }
                 val dir = File(context.filesDir, "voice_samples").apply { mkdirs() }
                 val dest = File(dir, "sample_${UUID.randomUUID()}.$ext")
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    FileOutputStream(dest).use { output -> input.copyTo(output) }
-                } ?: return@withContext Result.failure(IllegalStateException("Could not read selected audio file."))
+                try {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        FileOutputStream(dest).use { output -> input.copyTo(output) }
+                    } ?: run {
+                        dest.delete()
+                        return@withContext Result.failure(IllegalStateException("Could not read selected audio file."))
+                    }
+                } catch (e: Exception) {
+                    dest.delete()
+                    throw e
+                }
 
                 Result.success(inspectAudioFile(dest, mime))
             } catch (e: Exception) {
@@ -106,14 +114,15 @@ class VoiceCloningProvider {
     fun inspectAudioFile(file: File, mimeType: String = "audio/mp4"): AudioSampleInfo {
         var durationMs = 0L
         var bitrate = 0
+        val retriever = MediaMetadataRetriever()
         try {
-            val retriever = MediaMetadataRetriever()
             retriever.setDataSource(file.absolutePath)
             durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
             bitrate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull() ?: 0
-            retriever.release()
         } catch (e: Exception) {
             Log.w(TAG, "Metadata inspection warning: ${e.message}")
+        } finally {
+            runCatching { retriever.release() }
         }
         val size = file.length()
         val ok = size in 4096..(25L * 1024L * 1024L) && durationMs >= 3_000L
@@ -290,8 +299,9 @@ fun playAudioFileWithCallbacks(
     onComplete: () -> Unit,
     onError: (String) -> Unit
 ): MediaPlayer? {
+    val player = MediaPlayer()
     return try {
-        MediaPlayer().apply {
+        player.apply {
             setDataSource(file.absolutePath)
             setOnPreparedListener {
                 onStart()
@@ -309,6 +319,7 @@ fun playAudioFileWithCallbacks(
             prepareAsync()
         }
     } catch (e: Exception) {
+        runCatching { player.release() }
         onError(e.localizedMessage ?: "Playback failed.")
         null
     }

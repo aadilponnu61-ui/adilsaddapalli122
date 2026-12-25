@@ -95,7 +95,9 @@ fun FamilyRoomScreen(
     var roundTablePrompt by remember { mutableStateOf("") }
     var selectedSpeakerId by remember(companions.size) { mutableStateOf(companions.firstOrNull { !it.revoked }?.id) }
     val featuredRoom = rooms.firstOrNull()
-    val activeSpeaker = companions.firstOrNull { it.id == selectedSpeakerId } ?: companions.firstOrNull()
+    val activeSpeaker = companions.firstOrNull { it.id == selectedSpeakerId && !it.revoked }
+        ?: companions.firstOrNull { !it.revoked }
+        ?: companions.firstOrNull()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -325,7 +327,7 @@ fun FamilyRoomScreen(
         item {
             GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp) {
                 Text(
-                    text = "Prototype scope: Multi-device live video/audio streaming requires an external WebRTC signaling server. Multi-digital-human Gemini round-table replies, room layouts, shared memory spotlights, and TV-ready configs are live and synced in Cloud Firestore.",
+                    text = "Prototype scope: Multi-device live video/audio streaming requires an external WebRTC signaling server. Multi-digital-human Gemini round-table replies, room layouts, shared memory spotlights, and TV-ready configs are live and saved privately on this device.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = SilverMist,
                     modifier = Modifier.padding(14.dp)

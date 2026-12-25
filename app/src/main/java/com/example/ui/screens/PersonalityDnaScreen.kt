@@ -220,7 +220,7 @@ fun PersonalityDnaScreen(
                     DnaSliderRow("Relationship Context", relationshipDepth, AstralViolet) { relationshipDepth = it }
 
                     HologramGradientButton(
-                        text = "Sync DNA to Cloud Companion",
+                        text = "Save Personality DNA",
                         enabled = active != null,
                         modifier = Modifier
                             .fillMaxWidth()

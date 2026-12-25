@@ -154,11 +154,7 @@ class AiCompanionEngine {
             systemInstruction = systemInstruction
         )
 
-        val chatHistory = history.takeLast(14).map { msg ->
-            content(if (msg.role == "model") "model" else "user") {
-                text(msg.text)
-            }
-        }
+        val chatHistory = sanitizeHistoryForChat(history)
 
         return runWithFallback(primaryModel, fallbackModel) { model ->
             val chat = model.startChat(history = chatHistory)
@@ -172,6 +168,25 @@ class AiCompanionEngine {
             }
             accumulated.toString()
         }
+    }
+
+    internal fun sanitizeHistoryForChat(history: List<ChatMessage>): List<Content> {
+        val recent = history.takeLast(14)
+        val sanitized = mutableListOf<Content>()
+        var lastRole: String? = null
+        for (msg in recent) {
+            val role = if (msg.role == "model") "model" else "user"
+            val cleanText = msg.text.trim()
+            if (cleanText.isEmpty()) continue
+            if (sanitized.isEmpty() && role == "model") continue
+            if (role == lastRole) continue
+            sanitized.add(content(role) { text(cleanText) })
+            lastRole = role
+        }
+        if (sanitized.lastOrNull()?.role == "user") {
+            sanitized.removeAt(sanitized.lastIndex)
+        }
+        return sanitized
     }
 
     suspend fun generateFamilyRoomRoundTableReply(

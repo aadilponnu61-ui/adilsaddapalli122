@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -59,9 +60,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
 import com.example.data.MemoryCategory
 import com.example.data.MemoryItem
 import com.example.ui.components.GlassCard
@@ -474,20 +483,36 @@ private fun AddMemoryDialog(
     onDismiss: () -> Unit,
     onSave: (String, String, MemoryCategory, String, String, String?, Boolean) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf("") }
     var content by remember { mutableStateOf("") }
     var year by remember { mutableStateOf("2026") }
     var tags by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(MemoryCategory.STORY) }
     var mediaUri by remember { mutableStateOf<String?>(null) }
+    var isCopyingMedia by remember { mutableStateOf(false) }
+    var mediaError by remember { mutableStateOf<String?>(null) }
     var approved by remember { mutableStateOf(true) }
 
     val photoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            mediaUri = uri.toString()
-            if (category == MemoryCategory.STORY) category = MemoryCategory.PHOTO
+            mediaError = null
+            isCopyingMedia = true
+            scope.launch {
+                val result = copyMediaUriToInternalStorage(context, uri, "memories")
+                isCopyingMedia = false
+                result.onSuccess { copied ->
+                    mediaUri = copied.first
+                    if (category == MemoryCategory.STORY) {
+                        category = if (copied.second) MemoryCategory.VIDEO else MemoryCategory.PHOTO
+                    }
+                }.onFailure { err ->
+                    mediaError = err.localizedMessage ?: "Could not save selected media on this device."
+                }
+            }
         }
     }
 
@@ -548,11 +573,21 @@ private fun AddMemoryDialog(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
                         )
                     },
+                    enabled = !isCopyingMedia,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text(if (mediaUri != null) "Media Attached" else "Pick Photo or Video")
+                    Text(
+                        when {
+                            isCopyingMedia -> "Saving Media…"
+                            mediaUri != null -> "Media Attached"
+                            else -> "Pick Photo or Video"
+                        }
+                    )
+                }
+                mediaError?.let { err ->
+                    Text(err, style = MaterialTheme.typography.labelSmall, color = com.example.ui.theme.RoseRevoke)
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -571,7 +606,7 @@ private fun AddMemoryDialog(
                         onSave(title, content, category, year, tags, mediaUri, approved)
                     }
                 },
-                enabled = title.isNotBlank()
+                enabled = title.isNotBlank() && !isCopyingMedia
             ) {
                 Text("Preserve", color = ElectricCyan)
             }
@@ -582,4 +617,37 @@ private fun AddMemoryDialog(
             }
         }
     )
+}
+
+internal suspend fun copyMediaUriToInternalStorage(
+    context: Context,
+    uri: Uri,
+    subdir: String
+): Result<Pair<String, Boolean>> = withContext(Dispatchers.IO) {
+    var dest: File? = null
+    try {
+        val mime = context.contentResolver.getType(uri).orEmpty()
+        val isVideo = mime.startsWith("video/", ignoreCase = true)
+        val ext = when {
+            mime.contains("png", true) -> "png"
+            mime.contains("webp", true) -> "webp"
+            mime.contains("gif", true) -> "gif"
+            mime.contains("webm", true) -> "webm"
+            mime.contains("mp4", true) || isVideo -> "mp4"
+            else -> "jpg"
+        }
+        val dir = File(context.filesDir, subdir).apply { mkdirs() }
+        val target = File(dir, "media_${UUID.randomUUID()}.$ext")
+        dest = target
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(target).use { output -> input.copyTo(output) }
+        } ?: run {
+            target.delete()
+            return@withContext Result.failure(IllegalStateException("Unable to read selected file."))
+        }
+        Result.success(Uri.fromFile(target).toString() to isVideo)
+    } catch (e: Exception) {
+        dest?.delete()
+        Result.failure(e)
+    }
 }

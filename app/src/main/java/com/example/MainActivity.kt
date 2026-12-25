@@ -270,7 +270,10 @@ private fun AuthenticatedEternalApp(
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = {
-                                    if (tab.destination == EternalDestination.CREATE_AVATAR) editingCompanion = null
+                                    if (tab.destination == EternalDestination.CREATE_AVATAR) {
+                                        editingCompanion = null
+                                        viewModel.resetAvatarGenState()
+                                    }
                                     viewModel.navigateTo(tab.destination)
                                 },
                                 icon = {
@@ -321,7 +324,10 @@ private fun AuthenticatedEternalApp(
                                     voiceModelsCount = voiceModels.size,
                                     reducedMotion = reducedMotion,
                                     onNavigate = { target ->
-                                        if (target == EternalDestination.CREATE_AVATAR) editingCompanion = null
+                                        if (target == EternalDestination.CREATE_AVATAR) {
+                                            editingCompanion = null
+                                            viewModel.resetAvatarGenState()
+                                        }
                                         viewModel.navigateTo(target)
                                     },
                                     onOpenMenu = { showStudioSheet = true }
@@ -518,7 +524,10 @@ private fun AuthenticatedEternalApp(
                         FloatingHologramNavBar(
                             currentDestination = destination,
                             onSelect = { target ->
-                                if (target == EternalDestination.CREATE_AVATAR) editingCompanion = null
+                                if (target == EternalDestination.CREATE_AVATAR) {
+                                    editingCompanion = null
+                                    viewModel.resetAvatarGenState()
+                                }
                                 viewModel.navigateTo(target)
                             },
                             modifier = Modifier
@@ -552,7 +561,10 @@ private fun AuthenticatedEternalApp(
                     val selected = destination == tab.destination
                     Surface(
                         onClick = {
-                            if (tab.destination == EternalDestination.CREATE_AVATAR) editingCompanion = null
+                            if (tab.destination == EternalDestination.CREATE_AVATAR) {
+                                editingCompanion = null
+                                viewModel.resetAvatarGenState()
+                            }
                             viewModel.navigateTo(tab.destination)
                             showStudioSheet = false
                         },

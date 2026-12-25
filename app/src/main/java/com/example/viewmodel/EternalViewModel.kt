@@ -304,6 +304,9 @@ class EternalViewModel(
             return
         }
         viewModelScope.launch {
+            val existing = editingId?.let { id ->
+                (companionsState.value as? UiState.Success)?.data?.firstOrNull { it.id == id }
+            }
             repository.saveCompanion(
                 companionId = editingId,
                 name = name,
@@ -314,14 +317,14 @@ class EternalViewModel(
                 speakingStyle = speakingStyle.ifBlank { "Natural and warm" },
                 bioNote = bioNote,
                 kind = kind,
-                warmth = 82,
-                humor = 66,
-                analytical = 74,
-                empathy = 86,
-                expressiveness = 78,
-                adaptability = 82,
-                memoryRecall = 86,
-                relationshipDepth = 80,
+                warmth = existing?.warmth?.toInt() ?: 82,
+                humor = existing?.humor?.toInt() ?: 66,
+                analytical = existing?.analytical?.toInt() ?: 74,
+                empathy = existing?.empathy?.toInt() ?: 86,
+                expressiveness = existing?.expressiveness?.toInt() ?: 78,
+                adaptability = existing?.adaptability?.toInt() ?: 82,
+                memoryRecall = existing?.memoryRecall?.toInt() ?: 86,
+                relationshipDepth = existing?.relationshipDepth?.toInt() ?: 80,
                 consentVerified = true,
                 consentStatement = consentStatement.ifBlank {
                     "Authorized digital human representation created with explicit consent and AI transparency disclosure."
@@ -512,7 +515,7 @@ class EternalViewModel(
                     }
                     _voiceActionState.value = VoiceActionState.Success("Custom voice '$name' is ready for live speech.")
                 }.onFailure { err ->
-                    _voiceActionState.value = VoiceActionState.Error(err.localizedMessage ?: "Voice cloned remotely, but Firestore save failed.")
+                    _voiceActionState.value = VoiceActionState.Error(err.localizedMessage ?: "Voice cloned remotely, but local vault save failed.")
                 }
             }.onFailure { err ->
                 _voiceActionState.value = VoiceActionState.Error(err.localizedMessage ?: "Voice cloning API call failed.")
@@ -735,7 +738,7 @@ class EternalViewModel(
         val tags = tagsRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.take(10)
         viewModelScope.launch {
             repository.addMemory(title, content, category, yearLabel, tags, mediaUri, approvedForAi)
-                .onSuccess { _bannerMessage.value = "Memory preserved to your encrypted vault." }
+                .onSuccess { _bannerMessage.value = "Memory preserved to your on-device vault." }
                 .onFailure { _bannerMessage.value = it.localizedMessage ?: "Could not preserve memory." }
         }
     }

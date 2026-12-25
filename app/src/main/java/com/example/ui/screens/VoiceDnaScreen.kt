@@ -147,9 +147,13 @@ fun VoiceDnaScreen(
             activePlayer = playAudioFileWithCallbacks(
                 file = file,
                 onStart = { playingSamplePath = file.absolutePath },
-                onComplete = { playingSamplePath = null },
+                onComplete = {
+                    playingSamplePath = null
+                    activePlayer = null
+                },
                 onError = { err ->
                     playingSamplePath = null
+                    activePlayer = null
                     recordingError = err
                 }
             )
@@ -160,54 +164,65 @@ fun VoiceDnaScreen(
         onDispose {
             runCatching { recorder?.stop() }
             runCatching { recorder?.release() }
+            recorder = null
             runCatching { activePlayer?.stop() }
             runCatching { activePlayer?.release() }
+            activePlayer = null
         }
     }
 
     val startRecording = {
         recordingError = null
+        var mr: MediaRecorder? = null
+        var outFile: File? = null
         try {
             val dir = File(context.filesDir, "voice_samples").apply { mkdirs() }
-            val outFile = File(dir, "rec_${UUID.randomUUID()}.m4a")
-            val mr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val createdFile = File(dir, "rec_${UUID.randomUUID()}.m4a")
+            outFile = createdFile
+            val createdRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 MediaRecorder(context)
             } else {
                 @Suppress("DEPRECATION")
                 MediaRecorder()
             }
-            mr.setAudioSource(MediaRecorder.AudioSource.MIC)
-            mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            mr.setAudioSamplingRate(44100)
-            mr.setAudioEncodingBitRate(128000)
-            mr.setOutputFile(outFile.absolutePath)
-            mr.prepare()
-            mr.start()
-            recorder = mr
-            activeRecordFile = outFile
+            mr = createdRecorder
+            createdRecorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+            createdRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            createdRecorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            createdRecorder.setAudioSamplingRate(44100)
+            createdRecorder.setAudioEncodingBitRate(128000)
+            createdRecorder.setOutputFile(createdFile.absolutePath)
+            createdRecorder.prepare()
+            createdRecorder.start()
+            recorder = createdRecorder
+            activeRecordFile = createdFile
             isRecording = true
         } catch (e: Exception) {
+            runCatching { mr?.release() }
+            outFile?.delete()
+            recorder = null
+            activeRecordFile = null
             recordingError = e.localizedMessage ?: "Could not start microphone recording."
             isRecording = false
         }
     }
 
     val stopRecording = {
+        val currentRecorder = recorder
+        val currentFile = activeRecordFile
+        recorder = null
+        activeRecordFile = null
+        isRecording = false
         try {
-            recorder?.stop()
-            recorder?.release()
-            recorder = null
-            isRecording = false
-            activeRecordFile?.let { file ->
-                if (file.exists()) {
-                    sampleInfo = onInspectRecordedFile(file)
-                }
+            currentRecorder?.stop()
+            if (currentFile != null && currentFile.exists()) {
+                sampleInfo = onInspectRecordedFile(currentFile)
             }
-        } catch (e: Exception) {
-            recordingError = e.localizedMessage ?: "Recording stop failed."
-            recorder = null
-            isRecording = false
+        } catch (_: Exception) {
+            runCatching { currentFile?.delete() }
+            recordingError = "Recording was too short or interrupted. Record at least 3 seconds and try again."
+        } finally {
+            runCatching { currentRecorder?.release() }
         }
     }
 
@@ -656,11 +671,17 @@ fun VoiceDnaScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                companions.firstOrNull { !it.revoked }?.let { firstComp ->
-                                    TextButton(onClick = { onLinkVoiceToCompanion(firstComp.id, voice) }) {
-                                        Icon(Icons.Outlined.Link, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(16.dp))
+                                val targetComp = companions.firstOrNull { it.id == selectedCompanionId && !it.revoked }
+                                    ?: companions.firstOrNull { !it.revoked }
+                                targetComp?.let { comp ->
+                                    val isLinkedToTarget = comp.linkedVoiceId == voice.id
+                                    TextButton(onClick = { onLinkVoiceToCompanion(comp.id, voice) }) {
+                                        Icon(Icons.Outlined.Link, contentDescription = null, tint = if (isLinkedToTarget) EmeraldConsent else ElectricCyan, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Link to ${firstComp.name}", color = ElectricCyan)
+                                        Text(
+                                            text = if (isLinkedToTarget) "Linked: ${comp.name}" else "Link to ${comp.name}",
+                                            color = if (isLinkedToTarget) EmeraldConsent else ElectricCyan
+                                        )
                                     }
                                 }
                                 TextButton(onClick = { onRevokeVoice(voice, !voice.revoked) }) {
@@ -669,7 +690,15 @@ fun VoiceDnaScreen(
                                     Text(if (voice.revoked) "Restore" else "Revoke", color = if (voice.revoked) EmeraldConsent else RoseRevoke)
                                 }
                             }
-                            IconButton(onClick = { onDeleteVoice(voice) }) {
+                            IconButton(onClick = {
+                                if (!voice.localSamplePath.isNullOrBlank() && playingSamplePath == voice.localSamplePath) {
+                                    runCatching { activePlayer?.stop() }
+                                    runCatching { activePlayer?.release() }
+                                    activePlayer = null
+                                    playingSamplePath = null
+                                }
+                                onDeleteVoice(voice)
+                            }) {
                                 Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete voice model", tint = SilverMist)
                             }
                         }

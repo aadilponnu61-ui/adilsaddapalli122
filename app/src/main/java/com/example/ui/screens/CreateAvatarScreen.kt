@@ -132,7 +132,7 @@ fun CreateAvatarScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var step by remember { mutableIntStateOf(0) }
+    var step by remember(editingCompanion?.id) { mutableIntStateOf(0) }
     var name by remember(editingCompanion?.id) { mutableStateOf(editingCompanion?.name ?: "") }
     var relationLabel by remember(editingCompanion?.id) { mutableStateOf(editingCompanion?.relationLabel ?: "Personal Companion") }
     var gender by remember(editingCompanion?.id) {
@@ -144,28 +144,29 @@ fun CreateAvatarScreen(
     var speakingStyle by remember(editingCompanion?.id) { mutableStateOf(editingCompanion?.speakingStyle ?: "Warm, expressive, natural cadence") }
     var bioNote by remember(editingCompanion?.id) { mutableStateOf(editingCompanion?.bioNote ?: "") }
 
-    var selectedPhotoUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
-    var primaryBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var exactUploadedPath by remember { mutableStateOf<String?>(null) }
-    var useExactUploadedPhoto by remember { mutableStateOf(true) }
-    var primaryReport by remember { mutableStateOf<PhotoQualityReport?>(null) }
-    var videoUri by remember { mutableStateOf<Uri?>(null) }
+    var selectedPhotoUris by remember(editingCompanion?.id) { mutableStateOf<List<Uri>>(emptyList()) }
+    var primaryBitmap by remember(editingCompanion?.id) { mutableStateOf<Bitmap?>(null) }
+    var exactUploadedPath by remember(editingCompanion?.id) { mutableStateOf<String?>(null) }
+    var useExactUploadedPhoto by remember(editingCompanion?.id) { mutableStateOf(true) }
+    var primaryReport by remember(editingCompanion?.id) { mutableStateOf<PhotoQualityReport?>(null) }
+    var photoError by remember(editingCompanion?.id) { mutableStateOf<String?>(null) }
+    var videoUri by remember(editingCompanion?.id) { mutableStateOf<Uri?>(null) }
 
     var lightingPreset by remember(editingCompanion?.id) {
         mutableStateOf(LightingPreset.fromRaw(editingCompanion?.lightingPreset ?: LightingPreset.COSMIC_CYAN.name))
     }
     var backgroundPreset by remember(editingCompanion?.id) { mutableStateOf(editingCompanion?.backgroundPreset ?: "Deep Cosmos") }
-    var generateSideView by remember { mutableStateOf(true) }
+    var generateSideView by remember(editingCompanion?.id) { mutableStateOf(true) }
 
-    var previewSideAngle by remember { mutableStateOf(false) }
-    var previewSpeaking by remember { mutableStateOf(false) }
-    var previewExpression by remember { mutableStateOf(EXPRESSIONS.first()) }
+    var previewSideAngle by remember(editingCompanion?.id) { mutableStateOf(false) }
+    var previewSpeaking by remember(editingCompanion?.id) { mutableStateOf(false) }
+    var previewExpression by remember(editingCompanion?.id) { mutableStateOf(EXPRESSIONS.first()) }
     var selectedVoiceId by remember(editingCompanion?.id) { mutableStateOf(editingCompanion?.linkedVoiceId) }
 
-    var consentChecked by remember { mutableStateOf(editingCompanion?.consentVerified ?: false) }
-    var voicePermission by remember { mutableStateOf(editingCompanion?.voicePermission ?: true) }
-    var avatarPermission by remember { mutableStateOf(editingCompanion?.avatarPermission ?: true) }
-    var consentStatement by remember {
+    var consentChecked by remember(editingCompanion?.id) { mutableStateOf(editingCompanion?.consentVerified ?: false) }
+    var voicePermission by remember(editingCompanion?.id) { mutableStateOf(editingCompanion?.voicePermission ?: true) }
+    var avatarPermission by remember(editingCompanion?.id) { mutableStateOf(editingCompanion?.avatarPermission ?: true) }
+    var consentStatement by remember(editingCompanion?.id) {
         mutableStateOf(
             editingCompanion?.consentStatement
                 ?: "I confirm I have explicit legal permission to create this AI digital human representation."
@@ -177,13 +178,20 @@ fun CreateAvatarScreen(
     ) { uris ->
         if (uris.isNotEmpty()) {
             selectedPhotoUris = uris
+            photoError = null
             onResetGenState()
             scope.launch {
-                val validated = onValidatePhoto(context, uris.first())
-                primaryBitmap = validated?.first
-                primaryReport = validated?.second
-                if (validated?.first != null) {
-                    exactUploadedPath = onSaveExactUploadedPhoto(context, validated.first)
+                try {
+                    val validated = onValidatePhoto(context, uris.first())
+                    primaryBitmap = validated?.first
+                    primaryReport = validated?.second
+                    if (validated?.first != null) {
+                        exactUploadedPath = onSaveExactUploadedPhoto(context, validated.first)
+                    } else {
+                        photoError = "Could not decode the selected photo. Try another JPG or PNG image."
+                    }
+                } catch (e: Exception) {
+                    photoError = e.localizedMessage ?: "Failed to process the selected photo."
                 }
             }
         }
@@ -422,6 +430,10 @@ fun CreateAvatarScreen(
                                     )
                                 }
                             }
+                        }
+
+                        photoError?.let { err ->
+                            Text(err, style = MaterialTheme.typography.labelSmall, color = RoseRevoke)
                         }
 
                         primaryReport?.let { report ->
@@ -776,8 +788,13 @@ fun CreateAvatarScreen(
                 val finalStatus = when {
                     !useExactUploadedPhoto && !aiGeneratedFront.isNullOrBlank() -> AvatarGenerationStatus.GENERATED
                     !analysisNotes.isNullOrBlank() && avatarGenState is AvatarGenState.Analyzed -> AvatarGenerationStatus.ANALYZED
+                    editingCompanion != null -> AvatarGenerationStatus.fromRaw(editingCompanion.generationStatus)
                     else -> AvatarGenerationStatus.DRAFT
                 }
+                val finalPhotoCount = if (selectedPhotoUris.isNotEmpty()) selectedPhotoUris.size else (editingCompanion?.referencePhotoCount?.toInt() ?: 0)
+                val finalVideoRef = (videoUri != null) || (editingCompanion?.referenceVideoSelected == true)
+                val durableSampleUri = exactUploadedPath?.let { Uri.fromFile(java.io.File(it)).toString() }
+                    ?: editingCompanion?.sampleMediaUri
                 GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 24.dp) {
                     Column(
                         modifier = Modifier.padding(18.dp),
@@ -787,7 +804,7 @@ fun CreateAvatarScreen(
                         Text(
                             text = "Profile: ${name.ifBlank { "Unnamed" }} • ${gender.label} • ${kind.label}\n" +
                                 "Status: ${finalStatus.label}\n" +
-                                "Photos: ${selectedPhotoUris.size} • Video ref: ${if (videoUri != null) "Attached" else "None"}\n" +
+                                "Photos: $finalPhotoCount • Video ref: ${if (finalVideoRef) "Attached" else "None"}\n" +
                                 "Voice: ${chosenVoice?.name ?: "Standard device TTS"}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = StarlightWhite
@@ -848,9 +865,9 @@ fun CreateAvatarScreen(
                                     generatedSide,
                                     finalStatus,
                                     analysisNotes,
-                                    selectedPhotoUris.size,
-                                    videoUri != null,
-                                    selectedPhotoUris.firstOrNull()?.toString() ?: editingCompanion?.sampleMediaUri,
+                                    finalPhotoCount,
+                                    finalVideoRef,
+                                    durableSampleUri,
                                     chosenVoice?.id,
                                     chosenVoice?.name,
                                     consentChecked,

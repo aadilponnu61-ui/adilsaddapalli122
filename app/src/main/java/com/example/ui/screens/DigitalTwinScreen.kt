@@ -45,8 +45,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import com.example.data.AvatarChoice
 import com.example.data.CompanionKind
 import com.example.data.CompanionProfile
@@ -97,12 +100,25 @@ fun DigitalTwinScreen(
     var voicePermission by remember { mutableStateOf(true) }
     var avatarPermission by remember { mutableStateOf(true) }
     var consentChecked by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var sampleMediaUri by remember { mutableStateOf<String?>(null) }
+    var isCopyingMedia by remember { mutableStateOf(false) }
+    var mediaError by remember { mutableStateOf<String?>(null) }
 
     val mediaPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) sampleMediaUri = uri.toString()
+        if (uri != null) {
+            mediaError = null
+            isCopyingMedia = true
+            scope.launch {
+                val res = copyMediaUriToInternalStorage(context, uri, "twin_refs")
+                isCopyingMedia = false
+                res.onSuccess { sampleMediaUri = it.first }
+                    .onFailure { mediaError = it.localizedMessage ?: "Could not save reference photo." }
+            }
+        }
     }
 
     val customRepresentations = remember(companions) {
@@ -229,11 +245,21 @@ fun DigitalTwinScreen(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
                         },
+                        enabled = !isCopyingMedia,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text(if (sampleMediaUri != null) "Authorized Reference Attached" else "Attach Authorized Photo Reference")
+                        Text(
+                            when {
+                                isCopyingMedia -> "Saving Photo Reference…"
+                                sampleMediaUri != null -> "Authorized Reference Attached"
+                                else -> "Attach Authorized Photo Reference"
+                            }
+                        )
+                    }
+                    mediaError?.let { err ->
+                        Text(err, style = MaterialTheme.typography.labelSmall, color = RoseRevoke)
                     }
 
                     Text(
