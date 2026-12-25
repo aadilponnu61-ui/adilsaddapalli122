@@ -26,10 +26,11 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "9.3.1"
+          cache-provider: basic
 
       - name: Resolve Gradle command
         run: |
-          if [ -f ./gradlew ]; then
+          if [ -f ./gradlew ] && [ -f ./gradle/wrapper/gradle-wrapper.jar ]; then
             chmod +x ./gradlew
             echo "GRADLE_CMD=./gradlew" >> "$GITHUB_ENV"
           else
@@ -39,15 +40,19 @@ jobs:
       - name: Ensure debug keystore exists for CI build
         run: |
           if [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkeypair -v \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
           fi
 
       - name: Create optional .env from secrets
@@ -59,7 +64,9 @@ jobs:
           fi
 
       - name: Build Debug APK
-        run: "$GRADLE_CMD" :app:assembleDebug --no-daemon
+        run: |
+          echo "Using Gradle command: $GRADLE_CMD"
+          "$GRADLE_CMD" :app:assembleDebug --no-daemon
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v6
@@ -69,7 +76,8 @@ jobs:
           retention-days: 30
 
       - name: Build Debug AAB
-        run: "$GRADLE_CMD" :app:bundleDebug --no-daemon
+        run: |
+          "$GRADLE_CMD" :app:bundleDebug --no-daemon
 
       - name: Upload Debug AAB artifact
         uses: actions/upload-artifact@v6
